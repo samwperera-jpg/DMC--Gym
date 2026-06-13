@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cloud Attendance System</title>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+body{font-family:Arial;background:#0d47a1;margin:0;padding:20px}
+.card{background:#fff;border-radius:12px;padding:20px;max-width:1200px;margin:auto;box-shadow:0 4px 8px rgba(0,0,0,0.1)}
+input,button{padding:8px;margin:4px;font-size:14px}
+button{background:#1565c0;color:#fff;border:none;border-radius:4px;cursor:pointer}
+button:hover{background:#0d47a1}
+.logout{float:right;background:#c62828}
+.logout:hover{background:#b71c1c}
+table{width:100%;border-collapse:collapse;margin-top:15px}
+th,td{border:1px solid #ddd;padding:8px;text-align:left}
+th{background:#1565c0;color:#fff}
+hr{margin:20px 0;border:0;border-top:1px solid #ccc}
+</style>
+</head>
+<body>
+
+<div id="loginCard" class="card">
+<h2>Attendance System Login</h2>
+<input id="u" placeholder="Username">
+<input id="p" type="password" placeholder="Password">
+<button onclick="login()">Login</button>
+<p style="color:#666">Username: admin | Password: 1234</p>
+</div>
+
+<div id="appCard" class="card" style="display:none">
+<button class="logout" onclick="location.reload()">Logout</button>
+<h2>Student Attendance System (Cloud Mode)</h2>
+
+<input id="sno" placeholder="Student No">
+<input id="sname" placeholder="Student Name">
+<button onclick="addStudent()">Add Student</button>
+
+<br><br>
+<input id="search" placeholder="Search..." onkeyup="loadStudents()">
+
+<table>
+<thead><tr><th>No</th><th>Name</th><th>Present</th><th>Edit</th><th>Delete</th></tr></thead>
+<tbody id="tb"></tbody>
+</table>
+
+<br>
+<input type="date" id="adate">
+<button onclick="saveAttendance()">Save Attendance</button>
+
+<hr>
+<button onclick="exportData('Daily_Report.xlsx')">Daily Export</button>
+<button onclick="exportData('Weekly_Report.xlsx')">Weekly Export</button>
+<button onclick="exportData('Monthly_Report.xlsx')">Monthly Export</button>
+<button onclick="exportData('Yearly_Report.xlsx')">Yearly Export</button>
+</div>
+
+<script>
+// Your web app's Firebase configuration
+const firebaseConfig = {
+  apiKey: "AIzaSyDIviHCaMiz3UFZIe9UiMGmfREXFknUgKI",
+  authDomain: "myattendance-a670a.firebaseapp.com",
+  projectId: "myattendance-a670a",
+  storageBucket: "myattendance-a670a.firebasestorage.app",
+  messagingSenderId: "330340542172",
+  appId: "1:330340542172:web:a8b19d0d7a5f305a7a7619",
+  databaseURL: "https://myattendance-a670a-default-rtdb.firebaseio.com/"
+};
+
+// Initialize Firebase
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+let students = [];
+let attendance = [];
+
+// Set today's date by default
+document.getElementById('adate').valueAsDate = new Date();
+
+function login(){
+ let username = document.getElementById('u').value;
+ let password = document.getElementById('p').value;
+ if(username==='admin' && password==='1234'){
+  document.getElementById('loginCard').style.display='none';
+  document.getElementById('appCard').style.display='block';
+  
+  // Cloud Database එකෙන් Realtime දත්ත ලබාගැනීම ආරම්භ කිරීම
+  listenToCloudData();
+ } else alert('Invalid Login');
+}
+
+function listenToCloudData() {
+ // සිසුන්ගේ ලැයිස්තුව Realtime Sync කිරීම
+ db.ref('students').on('value', (snapshot) => {
+  students = [];
+  snapshot.forEach((childSnapshot) => {
+    students.push({
+      key: childSnapshot.key,
+      no: childSnapshot.val().no,
+      name: childSnapshot.val().name
+    });
+  });
+  loadStudents();
+ });
+
+ // පැමිණීම් ලැයිස්තුව Realtime Sync කිරීම
+ db.ref('attendance').on('value', (snapshot) => {
+  attendance = [];
+  snapshot.forEach((childSnapshot) => {
+    attendance.push(childSnapshot.val());
+  });
+ });
+}
+
+function addStudent(){
+ let no = document.getElementById('sno').value;
+ let name = document.getElementById('sname').value;
+ if(!no || !name) return alert('Please enter both Roll No and Name');
+ 
+ // Cloud එකට සිසුවා ඇතුළත් කිරීම
+ db.ref('students').push({no: no, name: name});
+ 
+ document.getElementById('sno').value=''; 
+ document.getElementById('sname').value='';
+}
+
+function loadStudents(){
+ let q = document.getElementById('search').value.toLowerCase();
+ let tb = document.getElementById('tb');
+ tb.innerHTML = '';
+ 
+ students.forEach((s, i) => {
+  if(s.no.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)) {
+   tb.innerHTML += `<tr>
+   <td>${s.no}</td>
+   <td>${s.name}</td>
+   <td><input type="checkbox" id="c_${i}"></td>
+   <td><button onclick="editStudent('${s.key}', '${s.name}')">Edit</button></td>
+   <td><button onclick="deleteStudent('${s.key}')">Delete</button></td>
+   </tr>`;
+  }
+ });
+}
+
+function editStudent(key, oldName){
+ let n = prompt('Student Name', oldName);
+ if(n){
+  db.ref('students/' + key).update({ name: n });
+ }
+}
+
+function deleteStudent(key){
+ if(confirm('Delete Student?')){
+  db.ref('students/' + key).remove();
+ }
+}
+
+function saveAttendance(){
+ let dateVal = document.getElementById('adate').value;
+ if(!dateVal) return alert('Please select a date');
+ 
+ students.forEach((s, i) => {
+  let chk = document.getElementById('c_'+i);
+  let statusVal = (chk && chk.checked) ? 'Present' : 'Absent';
+  
+  // Cloud එකට පැමිණීම සටහන් කිරීම
+  db.ref('attendance').push({
+   date: dateVal,
+   no: s.no,
+   name: s.name,
+   status: statusVal
+  });
+ });
+ alert('Saved to Cloud Successfully!');
+}
+
+function exportData(name){
+ if(attendance.length === 0) return alert('No attendance records found in Cloud to export!');
+ let wb = XLSX.utils.book_new();
+ let ws = XLSX.utils.json_to_sheet(attendance);
+ XLSX.utils.book_append_sheet(wb, ws, 'Report');
+ XLSX.writeFile(wb, name);
+}
+</script>
+</body>
+</html>
